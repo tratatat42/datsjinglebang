@@ -10,8 +10,15 @@ LIBCLSOCKET = src/third_party/rewind_viewer/clsocket/libclsocket.a
 
 all: $(TARGET)
 
-$(LIBCLSOCKET):
-	libtool -static -o $@ src/third_party/rewind_viewer/clsocket/*.o
+CLSOCKET_DIR = src/third_party/rewind_viewer/clsocket
+CLSOCKET_SRCS = $(wildcard $(CLSOCKET_DIR)/*.cpp)
+CLSOCKET_OBJS = $(CLSOCKET_SRCS:.cpp=.o)
+
+$(CLSOCKET_DIR)/%.o: $(CLSOCKET_DIR)/%.cpp
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(LIBCLSOCKET): $(CLSOCKET_OBJS)
+	libtool -static -o $@ $(CLSOCKET_OBJS)
 
 $(TARGET): src/main.cpp $(LIBCLSOCKET)
 	$(CXX) $(CXXFLAGS) -o $@ $< $(LDFLAGS)

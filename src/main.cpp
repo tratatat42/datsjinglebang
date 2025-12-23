@@ -80,25 +80,26 @@ template <typename T> bool chmax(T &x, const T &y) {
 mt19937 rng(42);
 mt19937_64 rngll(42);
 
-const int INF = 1e9 + 42;
+const int INF = 1e+9 + 42;
 const int UNDEF = -1;
-const int ANTS_LIMIT = 100;
-const int ANTHILL_ATTACK = 20;
-// const double EPS = 1e-9;
+const int S = 50;
+
+auto WHITE = 0x00FFFFFF;
+auto BLACK = 0x00000000;
+auto GREEN = 0x0000FF00;
+auto GRAY = 0x00808080;
+auto RED = 0x00FF0000;
+auto BLUE = 0x000000FF;
+auto ORANGE = 0x00FFA500;
+auto YELLOW = 0x00FFFF00;
+auto PURPLE = 0x00800080;
+auto CYAN = 0x0000FFFF;
+auto MAGENTA = 0x00FF00FF;
 
 ostream &operator<<(ostream &os, const system_clock::time_point &tp) {
   auto tt = system_clock::to_time_t(tp);
   return os << put_time(gmtime(&tt), "%Y-%m-%d %H:%M:%S");
 }
-
-const double HEX_SIZE = 15; // Size of hexagon in pixels
-
-vector<vector<pair<int, int>>> oddr_direction_differences = {
-    // even row
-    {{+1, 0}, {0, -1}, {-1, -1}, {-1, 0}, {-1, +1}, {0, +1}},
-    // odd rows
-    {{+1, 0}, {+1, -1}, {0, -1}, {-1, 0}, {0, +1}, {+1, +1}},
-};
 
 Client *client;
 
@@ -170,14 +171,13 @@ string register_player() {
   double next_turn_in = register_data["nextTurn"];
   if (next_turn_in > 0) {
     cerr << "Next turn in " << next_turn_in << " seconds" << nl;
-    auto next_turn_tp = system_clock::now() +
-                        chrono::milliseconds(llround(next_turn_in * 1000));
+    auto next_turn_tp = system_clock::now() + chrono::milliseconds(llround(next_turn_in * 1000));
     sleep_wait(next_turn_tp);
   }
   return round_name;
 }
 
-string wait_next_round() {
+auto wait_next_round() {
   /*
   {
     "eventId": "1",
@@ -199,6 +199,7 @@ string wait_next_round() {
   auto now = system_clock::now();
   bool found = false;
   auto nearest_start = now;
+  auto nearest_end = now;
   string round_name = "unknown";
   for (auto &round : rounds["rounds"]) {
     // Cross‑platform parsing of ISO‑8601 UTC timestamps
@@ -213,6 +214,7 @@ string wait_next_round() {
     if (!found || start_clock < nearest_start) {
       found = true;
       nearest_start = start_clock;
+      nearest_end = end_clock;
       round_name = round["name"];
     }
   }
@@ -220,606 +222,871 @@ string wait_next_round() {
     dbg(round_name);
     cerr << "Waiting for next round: " << nearest_start << nl;
     sleep_wait(nearest_start);
-    register_player();
+    // register_player();
+  } else {
+    cerr << "No active rounds found" << nl;
   }
-  return round_name;
+  return make_tuple(round_name, nearest_start, nearest_end);
 }
 
-struct Hex {
-  int q = 0, r = 0;
-
-  static Hex from_json(const json &j);
-
-  Hex neighbor(int direction) const {
-    int parity = r & 1;
-    auto [dq, dr] = oddr_direction_differences[parity][direction];
-    return Hex{q + dq, r + dr};
-  }
-
-  vector<Hex> neighbors() const {
-    vector<Hex> result;
-    for (int i = 0; i < 6; ++i) {
-      result.push_back(neighbor(i));
-    }
-    return result;
-  }
-
-  // Return all hexes whose graph distance ≤ `distance`  (disk, includes self).
-  // Uses axial/offset conversion for odd‑r layout.
-  vector<Hex> neighbors(int distance) const {
-    vector<Hex> result;
-    if (distance < 0)
-      return result;
-
-    // Convert *this from odd‑r offset to axial q coordinate
-    int row0 = r;
-    int q_ax0 = q - ((row0 - (row0 & 1)) / 2);
-
-    for (int dq = -distance; dq <= distance; ++dq) {
-      int dr_min = max(-distance, -dq - distance);
-      int dr_max = min(distance, -dq + distance);
-      for (int dr = dr_min; dr <= dr_max; ++dr) {
-        int q_ax = q_ax0 + dq;
-        int r_ax = row0 + dr;
-
-        // Convert back from axial (q_ax, r_ax) to odd‑r offset (col, row)
-        int row = r_ax;
-        int col = q_ax + ((row - (row & 1)) / 2);
-
-        result.push_back(Hex{col, row});
+/*
+{
+  "arena": {
+    "bombs": [
+      {
+        "pos": [
+          10,
+          15
+        ],
+        "range": 3,
+        "timer": 2.5
       }
+    ],
+    "obstacles": [
+      [
+        0
+      ]
+    ],
+    "walls": [
+      [
+        0
+      ]
+    ]
+  },
+  "bombers": [
+    {
+      "alive": true,
+      "armor": 3,
+      "bombs_available": 2,
+      "can_move": false,
+      "id": "bomber-1234",
+      "pos": [
+        10,
+        15
+      ],
+      "safe_time": 0,
+      "tier": "top_20"
     }
-    return result;
+  ],
+  "code": 0,
+  "enemies": [
+    {
+      "id": "enemy-5678",
+      "pos": [
+        20,
+        25
+      ],
+      "safe_time": 0,
+      "tier": "top_20"
+    }
+  ],
+  "errors": [
+    "string"
+  ],
+  "map_size": [
+    50,
+    50
+  ],
+  "mobs": [
+    {
+      "id": "mob-42",
+      "pos": [
+        15,
+        20
+      ],
+      "safe_time": 0,
+      "type": "ghost"
+    }
+  ],
+  "player": "player1",
+  "raw_score": 0,
+  "round": "round-123"
+}
+*/
+
+int W, H;
+int X0 = 0;
+int Y0 = 0;
+
+struct Vec2 {
+  int x, y;
+};
+
+vec2d(int) update_t;
+int counter_t;
+
+vec2d(int) fogged;
+vector<Vec2> fog;
+vector<Vec2> unknown_tiles;
+
+bool inside(int x, int y) {
+  return x >= 0 && x < W && y >= 0 && y < H;
+}
+
+struct Direction {
+  int dx;
+  int dy;
+};
+vector<Direction> D4 = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+
+/*
+{
+"available": [
+  {
+    "cost": 50,
+    "type": "speed"
+  }
+],
+"state": {
+  "armor": 2,
+  "bomb_delay": 3000,
+  "bomb_range": 3,
+  "bombers": 3,
+  "bombs": 2,
+  "can_pass_bombs": false,
+  "can_pass_obstacles": false,
+  "can_pass_walls": false,
+  "points": 150,
+  "speed": 5,
+  "view": 10
+}
+}
+*/
+
+struct Booster {
+  int armor;
+  int bomb_delay;
+  int bomb_range;
+  int bombers;
+  int bombs;
+  bool can_pass_bombs;
+  bool can_pass_obstacles;
+  bool can_pass_walls;
+  int points;
+  double speed;
+  int view;
+
+  static Booster from_json(const json &j) {
+    Booster b;
+    b.armor = j["armor"];
+    b.bomb_delay = j["bomb_delay"];
+    b.bomb_range = j["bomb_range"];
+    b.bombers = j["bombers"];
+    b.bombs = j["bombs"];
+    b.can_pass_bombs = j["can_pass_bombs"];
+    b.can_pass_obstacles = j["can_pass_obstacles"];
+    b.can_pass_walls = j["can_pass_walls"];
+    b.points = j["points"];
+    b.speed = j["speed"];
+    b.view = j["view"];
+    return b;
+  }
+};
+Booster booster;
+
+ostream& operator<<(ostream &os, const Vec2 &v) {
+  os << "(" << v.x << ", " << v.y << ")";
+  return os;
+}
+
+struct Object {
+  int index;
+  int x, y;
+};
+
+struct Bomb : Object {
+  int range;
+  double timer;
+  bool planned;
+
+  static Bomb from_json(const json &j) {
+    Bomb b;
+    b.x = (int)j["pos"][0] - X0;
+    b.y = (int)j["pos"][1] - Y0;
+    b.range = j["range"]; 
+    b.timer = j["timer"]; 
+    b.planned = false;
+    return b;
   }
 };
 
-const Hex UNDEF_HEX = Hex{-INF, INF};
-Hex ZERO_HEX;
-Hex spot;
+vector<Bomb> bombs;
 
-Hex Hex::from_json(const json &j) {
-  Hex h;
-  if (j.is_null())
-    return h;
-  h.q = j.value("q", 0) - ZERO_HEX.q;
-  h.r = j.value("r", 0) - ZERO_HEX.r;
-  return h;
-}
-
-bool operator==(const Hex &a, const Hex &b) { return a.q == b.q && a.r == b.r; }
-
-bool operator<(const Hex &a, const Hex &b) {
-  return tie(a.q, a.r) < tie(b.q, b.r);
-}
-
-bool operator<=(const Hex &a, const Hex &b) {
-  return tie(a.q, a.r) <= tie(b.q, b.r);
-}
-
-ostream &operator<<(ostream &os, const Hex &h) {
-  return os << "Hex(" << h.q << ", " << h.r << ")";
-}
-
-enum FoodType { APPLE = 1, BREAD = 2, NECTAR = 3 };
-
-struct Food {
-  int amount = 0;
-  int type = 0;
-
-  static Food from_json(const json &j) {
-    Food f;
-    if (j.is_null())
-      return f;
-    f.amount = j.value("amount", 0);
-    f.type = j.value("type", 0);
-    return f;
+struct Obstacle : Object {
+  static Obstacle from_json(const json &j) {
+    Obstacle o;
+    o.x = (int)j[0] - X0;
+    o.y = (int)j[1] - Y0;
+    return o;
   }
 };
+vector<Obstacle> obstacles;
 
-enum AntType { WORKER = 0, WARRIOR = 1, SCOUT = 2 };
+struct Wall : Object {
+  static Wall from_json(const json &j) {
+    Wall w;
+    w.x = (int)j[0] - X0;
+    w.y = (int)j[1] - Y0;
+    return w;
+  }
+};
+vector<Wall> walls;
 
-class Ant {
-public:
-  Food food;
-  int health = 0;
+struct Bomber : Object {
   string id;
-  Hex lastAttack;
-  string lastEnemyAnt;
-  vector<Hex> lastMove;
-  vector<Hex> move;
-  Hex position;
-  int type = 0;
+  int armor;
+  int bombs_available;
+  bool can_move;
+  bool alive;
+  bool only_run;
 
-  // Based on type
-  int max_health = 0;
-  int attack = 0;
-  int food_capacity = 0;
-  int view = 0;
-  int speed = 0;
-
-  static Ant from_json(const json &j) {
-    Ant ant;
-    ant.food = Food::from_json(j.value("food", json(nullptr)));
-    ant.health = j.value("health", 0);
-    ant.id = j.value("id", "");
-    ant.lastAttack = Hex::from_json(j.value("lastAttack", json(nullptr)));
-    ant.lastEnemyAnt = j.value("lastEnemyAnt", "");
-    if (j.contains("lastMove") && j["lastMove"].is_array()) {
-      for (const auto &move_json : j["lastMove"]) {
-        ant.lastMove.push_back(Hex::from_json(move_json));
-      }
-    }
-    if (j.contains("move") && j["move"].is_array()) {
-      for (const auto &move_json : j["move"]) {
-        ant.move.push_back(Hex::from_json(move_json));
-      }
-    }
-    ant.position = Hex::from_json(j);
-    ant.type = j.value("type", 0);
-
-    switch (ant.type) {
-    case WORKER:
-      ant.max_health = 130;
-      ant.attack = 30;
-      ant.food_capacity = 8;
-      ant.view = 1;
-      ant.speed = 5;
-      break;
-    case WARRIOR:
-      ant.max_health = 180;
-      ant.attack = 70;
-      ant.food_capacity = 2;
-      ant.view = 1;
-      ant.speed = 4;
-      break;
-    case SCOUT:
-      ant.max_health = 80;
-      ant.attack = 20;
-      ant.food_capacity = 2;
-      ant.view = 4;
-      ant.speed = 7;
-      break;
-    }
-
-    return ant;
-  }
-
-  int left_capacity() const { return food_capacity - food.amount; }
-
-  uint32_t type_color() const {
-    switch (type) {
-    case WORKER:
-      return brown::SaddleBrown;
-    case WARRIOR:
-      return red::Crimson;
-    case SCOUT:
-      return green::LimeGreen;
-    default:
-      return gray::Black;
-    }
-  }
-
-  uint32_t hash_color() const {
-    double alpha = hash_alpha();
-    auto hash_color = heat_color(alpha, 0.0, 1.0);
-    return hash_color;
-  }
-
-  int food_opacity() const { return 127 * food.amount / food_capacity + 128; }
-
-  double hash_alpha() const {
-    int ret = 0;
-    int base = 421;
-    int mod = 1000003;
-    for (auto &c : id) {
-      ret = (ret * base + c) % mod;
-    }
-    return ret / (double)mod;
+  static Bomber from_json(const json &j) {
+    Bomber b;
+    b.id = j["id"];
+    b.x = (int)j["pos"][0] - X0;
+    b.y = (int)j["pos"][1] - Y0;
+    b.armor = j["armor"]; 
+    b.bombs_available = j["bombs_available"]; 
+    b.can_move = j["can_move"]; 
+    b.alive = j["alive"]; 
+    return b;
   }
 };
+vector<Bomber> bombers;
+double bombers_x, bombers_y;
+
+struct PlannedBomb {
+  int x, y;
+  double t;
+};
+
+map<string, PlannedBomb> planned_bombs; 
+
+struct Enemy : Object {
+  string id;
+
+  static Enemy from_json(const json &j) {
+    Enemy e;
+    e.id = j["id"];
+    e.x = (int)j["pos"][0] - X0;
+    e.y = (int)j["pos"][1] - Y0;
+    return e;
+  }
+};
+vector<Enemy> enemies;
+
+struct Mob : Object {
+  string id;
+  string type;
+
+  static Mob from_json(const json &j) {
+    Mob m;
+    m.id = j["id"];
+    m.x = (int)j["pos"][0] - X0;
+    m.y = (int)j["pos"][1] - Y0;
+    m.type = j["type"]; 
+    return m;
+  }
+};
+vector<Mob> mobs;
 
 enum TileType {
-  ANTHILL = 1,
-  EMPTY = 2,
-  DIRT = 3,
-  ACID = 4,
-  ROCK = 5,
+  EMPTY,
+  OBSTACLE,
+  WALL,
+  BOMB,
 };
+
 
 struct Tile {
-  Food food;
-  int cost;
-  int type;
-  int hidden;
-  bool my_anthill;
-  int enemy_attack;
-  int enemy_health;
-  int under_attack;
+  TileType type;
+  int n_attacking_obstacles;
+  int n_attacking_enemies;
+  int bomb_idx;
+  int last_seen_iter;
+  double planned_bomb_time;
+  vector<double> bomb_times;
 
-  Tile() {
-    food = Food{0, 0};
-    cost = 1;
-    type = EMPTY;
-    hidden = 0;
-    my_anthill = false;
+  double obstacle_score() const {
+    return n_attacking_obstacles * (n_attacking_obstacles + 1) / 2.;
   }
 
-  bool blocked() const { return type == ROCK; }
-};
-
-struct Block {
-  int types[3];
-  set<int> turn_types[3];
-
-  Block() { memset(types, 0, sizeof(types)); }
-
-  int check(int x, int t) { return x == UNDEF || turn_types[x].count(t) == 0; }
-
-  void block(int x, int t) {
-    assert(turn_types[x].count(t) == 0);
-    turn_types[x].insert(t);
-  }
-
-  void unblock(int x, int t) {
-    assert(turn_types[x].count(t) > 0);
-    turn_types[x].erase(t);
+  double enemies_score() const {
+    return n_attacking_enemies;
   }
 };
+vector<vector<Tile>> tiles;
+vector<Vec2> obstacle_tiles;
+vector<Vec2> enemy_tiles;
+vector<Vec2> danger_tiles;
 
-Tile DEFAULT_TILE = Tile();
-map<Hex, Tile> tiles;
-map<Hex, Block> blocks;
-
-const int MAXBUFF = 1000;
-
-Tile *_fast_tiles[MAXBUFF][MAXBUFF];
-
-Tile *get_fast_tile(const Hex &hex) {
-  return _fast_tiles[hex.q + MAXBUFF / 2][hex.r + MAXBUFF / 2];
+void init_loop() {
+  // clear all previous round data
 }
 
-void set_fast_tile(const Hex &hex, Tile &tile) {
-  _fast_tiles[hex.q + MAXBUFF / 2][hex.r + MAXBUFF / 2] = &tile;
-}
-
-struct TileDist {
-  int n_moves;
-  int n_actions;
-  int damage;
-  int speed;
-  Hex parent;
-
-  void add(const Tile &tile) {
-    n_actions += tile.cost;
-    if (n_actions > speed) {
-      n_moves += 1;
-      n_actions = tile.cost;
-    }
-    if (tile.type == ACID) {
-      damage += 20;
-    }
+void read_json(json &arena_json) {
+  bombs.clear();
+  for (auto bomb : arena_json["arena"]["bombs"]) {
+    bombs.push_back(Bomb::from_json(bomb));
+    bombs.back().index = bombs.size() - 1;
   }
-
-  double dist() const {
-    return n_moves + min(n_actions, speed - 1) / (double)speed;
+  obstacles.clear();
+  for (auto obstacle : arena_json["arena"]["obstacles"]) {
+    obstacles.push_back(Obstacle::from_json(obstacle));
+    obstacles.back().index = obstacles.size() - 1;
   }
-};
-
-bool operator<(const TileDist &a, const TileDist &b) {
-  return tie(a.damage, a.n_moves, a.n_actions) <
-         tie(b.damage, b.n_moves, b.n_actions);
-  // return tie(a.n_moves, a.n_actions, a.damage) < tie(b.n_moves, b.n_actions,
-  // b.damage);
-}
-
-bool operator<=(const TileDist &a, const TileDist &b) {
-  return tie(a.n_moves, a.n_actions, a.damage) <=
-         tie(b.n_moves, b.n_actions, b.damage);
-}
-
-ostream &operator<<(ostream &os, const TileDist &d) {
-  return os << "TileDist(" << d.n_moves << ", " << d.n_actions << ", "
-            << d.damage << ", " << d.parent << ")";
-}
-
-typedef map<Hex, TileDist> Dists;
-typedef pair<Hex, TileDist> DistPair;
-typedef vector<DistPair> DistList;
-
-struct Point {
-  double x, y;
-};
-
-Point operator+(const Point &a, const Point &b) {
-  return {a.x + b.x, a.y + b.y};
-}
-
-Point operator-(const Point &a, const Point &b) {
-  return {a.x - b.x, a.y - b.y};
-}
-
-// Convert axial coordinates to pixel coordinates for pointy-topped hexagons
-Point hex_to_pixel(const Hex &hex, double size) {
-  // "odd‑r" horizontal offset layout for pointy‑topped hexes
-  // Even rows are left‑aligned; odd rows are shifted right by half a hex.
-  // See: https://www.redblobgames.com/grids/hex-grids/#offset
-  double x = size * std::sqrt(3.0) * (hex.q + ((hex.r & 1) ? 0.5 : 0.0));
-  double y = size * 1.5 * hex.r;
-  return {x, y};
-}
-
-void draw_hex(RewindClient &rc, const Hex &hex, double size, uint32_t color,
-              bool filled, double k_radius = 1.0) {
-  Point center = hex_to_pixel(hex, size);
-  std::vector<Point> corners;
-  int n_angles = 6;
-  for (int i = 0; i < n_angles; ++i) {
-    double angle = 2 * M_PI / n_angles * i + M_PI / 2;
-    corners.push_back({center.x + size * k_radius * cos(angle),
-                       center.y + size * k_radius * sin(angle)});
+  walls.clear();
+  for (auto wall : arena_json["arena"]["walls"]) {
+    walls.push_back(Wall::from_json(wall));
+    walls.back().index = walls.size() - 1;
   }
-
-  corners.push_back(corners[0]);
-  if (filled) {
-    for (int i = 0; i < n_angles; ++i) {
-      rc.triangle(center, corners[i], corners[i + 1], color, true);
-    }
-  }
-  for (int i = 0; i < n_angles; ++i) {
-    rc.line(corners[i], corners[i + 1], gray::Black);
-  }
-}
-
-void draw_map(RewindClient &rc, const map<Hex, Tile> &tiles,
-              const vector<Ant> &ants, const vector<Ant> &enemy_ants) {
-  rc.set_layer(0);
-  rc.set_layer_name(0, "Grid");
-  for (const auto &[hex, tile] : tiles) {
-    uint32_t color;
-    switch (tile.type) {
-    case ANTHILL:
-      color = purple::MediumPurple;
-      break;
-    case DIRT:
-      color = brown::BurlyWood;
-      break;
-    case ACID:
-      color = green::GreenYellow;
-      break;
-    case ROCK:
-      color = gray::DimGray;
-      break;
-    case EMPTY:
-    default:
-      color = gray::LightGray;
-      break;
-    }
-    Point center = hex_to_pixel(hex, HEX_SIZE);
-    int opacity = tile.hidden ? max(200 - tile.hidden * 10, 30) : 255;
-    rc.set_opacity(opacity);
-    double k_radius = 1;
-    if (tile.enemy_attack || tile.enemy_health) {
-      draw_hex(rc, hex, HEX_SIZE, red::Red, true, k_radius);
-      k_radius *= 0.8;
-    } else if (tile.under_attack) {
-      draw_hex(rc, hex, HEX_SIZE, orange::DarkOrange, true, k_radius);
-      k_radius *= 0.8;
-    }
-    draw_hex(rc, hex, HEX_SIZE, color, true, k_radius);
-    // Semi‑transparent coordinates label at the top of the hex
-    rc.set_opacity(120);
-    Point label_pos = {center.x - HEX_SIZE * 0.4, center.y - HEX_SIZE * 0.8};
-    rc.text(label_pos, HEX_SIZE / 4, gray::Black, "%d,%d", hex.q, hex.r);
-    rc.set_opacity(255);
-  }
-
-  rc.set_layer(1);
-  rc.set_layer_name(1, "Food");
-  for (const auto &[hex, tile] : tiles) {
-    if (!tile.food.amount) {
+  bombers.clear();
+  bombers_x = 0;
+  bombers_y = 0;
+  for (auto bomber : arena_json["bombers"]) {
+    auto b = Bomber::from_json(bomber);
+    if (!b.alive) {
       continue;
     }
-    Point center = hex_to_pixel(hex, HEX_SIZE);
-    switch (tile.food.type) {
-    case APPLE: {
-      // Draw apple body
-      double apple_radius = HEX_SIZE * 0.45;
-      rc.set_opacity(180);
-      rc.circle(center, apple_radius, red::Red, true);
-      rc.set_opacity(255);
-      // Draw apple highlight
-      Point highlight = {center.x - apple_radius * 0.3,
-                         center.y - apple_radius * 0.3};
-      rc.circle(highlight, apple_radius * 0.25, white::White, true);
-      // Draw apple outline
-      rc.circle(center, apple_radius, brown::SaddleBrown, false);
-      break;
+    bombers.push_back(b);
+    bombers.back().index = bombers.size() - 1;
+    bombers_x += b.x;
+    bombers_y += b.y;
+  }
+  if (sz(bombers)) {
+    bombers_x /= sz(bombers);
+    bombers_y /= sz(bombers);
+  }
+
+  enemies.clear();
+  for (auto enemy : arena_json["enemies"]) {
+    enemies.push_back(Enemy::from_json(enemy));
+    enemies.back().index = enemies.size() - 1;
+  }
+  mobs.clear();
+  for (auto mob : arena_json["mobs"]) {
+    mobs.push_back(Mob::from_json(mob));
+    mobs.back().index = mobs.size() - 1;
+  }
+}
+
+void add_planned_bomb(int x, int y, double t) {
+  Bomb bomb;
+  bomb.x = x;
+  bomb.y = y;
+  bomb.range = booster.bomb_range;
+  bomb.timer = t + booster.bomb_delay;
+  bomb.planned = true;
+  bombs.push_back(bomb);
+  chmin(tiles[x][y].planned_bomb_time, t);
+}
+
+void init_bomb_times() {
+  for (auto& [x, y] : danger_tiles) {
+    tiles[x][y].bomb_times.clear();
+  }
+  danger_tiles.clear();
+  counter_t += 1;
+
+  priority_queue<pair<double, int>> pq;
+  for (int i = 0; i < sz(bombs); ++i) {
+    pq.push({-bombs[i].timer, i});
+  }
+
+  auto add = [&](int x, int y, double t) {
+    if (update_t[x][y] != counter_t) {
+      danger_tiles.push_back({x, y});
+      update_t[x][y] = counter_t;
     }
-    case BREAD: {
-      // Draw bread body (rounded rectangle)
-      double bread_w = HEX_SIZE * 0.9;
-      double bread_h = HEX_SIZE * 0.55;
-      Point bread_pos = {center.x - bread_w / 2, center.y - bread_h / 2};
-      rc.set_opacity(180);
-      rc.rectangle(bread_pos, {bread_w, bread_h}, brown::BurlyWood, true);
-      rc.set_opacity(255);
-      // Draw crust (top arc)
-      Point arc_center = {center.x, center.y - bread_h / 2 + bread_h * 0.18};
-      rc.arc(arc_center, bread_w * 0.5, M_PI, 2 * M_PI, brown::SaddleBrown, 4);
-      // Draw bottom crust (line)
-      Point crust_left = {center.x - bread_w / 2,
-                          center.y + bread_h / 2 - bread_h * 0.13};
-      Point crust_right = {center.x + bread_w / 2,
-                           center.y + bread_h / 2 - bread_h * 0.13};
-      rc.line(crust_left, crust_right, brown::SaddleBrown);
-      // Draw bread outline
-      rc.rectangle(bread_pos, {bread_w, bread_h}, brown::SaddleBrown, false);
-      break;
+    if (tiles[x][y].bomb_times.size() == 0 || tiles[x][y].bomb_times.back() + EPS < t) {
+      tiles[x][y].bomb_times.push_back(t);
     }
-    case NECTAR: {
-      // Draw nectar as a glowing droplet
-      double drop_radius = HEX_SIZE * 0.38;
-      // Glow
-      rc.set_opacity(60);
-      rc.circle(center, drop_radius * 1.6, yellow::Gold, true);
-      rc.set_opacity(180);
-      // Main droplet: use a circle as a simple droplet
-      rc.circle(center, drop_radius * 1.2, orange::Orange, true);
-      rc.set_opacity(255);
-      // Droplet highlight: small white circle
-      Point highlight = {center.x - drop_radius * 0.3,
-                         center.y - drop_radius * 0.5};
-      rc.circle(highlight, drop_radius * 0.25, white::White, true);
-      // Droplet outline
-      rc.circle(center, drop_radius * 1.2, orange::DarkOrange, false);
-      break;
+  };
+
+  while (!pq.empty()) {
+    auto bomb_time = -pq.top().first;
+    auto bomb_idx = pq.top().second;
+    pq.pop();
+    auto& bomb = bombs[bomb_idx];
+    if (bomb.timer + EPS < bomb_time) {
+      continue;
     }
+    add(bomb.x, bomb.y, bomb_time);
+    for (auto& dir : D4) {
+      int x = bomb.x + dir.dx;
+      int y = bomb.y + dir.dy;
+      int range = 0;
+      while (++range <= bomb.range && inside(x, y) && tiles[x][y].type == EMPTY) {
+        add(x, y, bomb_time);
+        x += dir.dx;
+        y += dir.dy;
+      }
+      if (range <= bomb.range && inside(x, y)) {
+        add(x, y, bomb_time);
+        if (tiles[x][y].type == BOMB) {
+          auto& other_bomb = bombs[tiles[x][y].bomb_idx];
+          if (bomb_time < other_bomb.timer) {
+            other_bomb.timer = bomb_time;
+            pq.push({-other_bomb.timer, tiles[x][y].bomb_idx});
+          }
+        }
+      }
+    }
+  }
+}
+
+void init_obstacles() {
+  for (auto& [x, y] : obstacle_tiles) {
+    tiles[x][y].n_attacking_obstacles = 0;
+  }
+  obstacle_tiles.clear();
+  counter_t += 1;
+
+  for (auto& obstacle : obstacles) {
+    if (tiles[obstacle.x][obstacle.y].bomb_times.size()) {
+      continue;
+    }
+    for (auto& dir : D4) {
+      int x = obstacle.x + dir.dx;
+      int y = obstacle.y + dir.dy;
+      int range = 0;
+      while (++range <= booster.bomb_range && inside(x, y) && tiles[x][y].type == EMPTY) {
+        if (update_t[x][y] != counter_t) {
+          obstacle_tiles.push_back({x, y});
+          update_t[x][y] = counter_t;
+        }
+        tiles[x][y].n_attacking_obstacles += 1;
+        x += dir.dx;
+        y += dir.dy;
+      }
+    }
+  }
+}
+
+void init_enemies() {
+  for (auto& [x, y] : enemy_tiles) {
+    tiles[x][y].n_attacking_enemies = 0;
+  }
+  enemy_tiles.clear();
+  counter_t += 1;
+
+  for (auto& enemy : enemies) {
+    if (tiles[enemy.x][enemy.y].bomb_times.size()) {
+      continue;
+    }
+    for (auto& dir : D4) {
+      int x = enemy.x + dir.dx;
+      int y = enemy.y + dir.dy;
+      int range = 0;
+      while (++range <= booster.bomb_range && inside(x, y) && tiles[x][y].type == EMPTY) {
+        if (update_t[x][y] != counter_t) {
+          enemy_tiles.push_back({x, y});
+          update_t[x][y] = counter_t;
+        }
+        tiles[x][y].n_attacking_enemies += 1;
+        x += dir.dx;
+        y += dir.dy;
+      }
+    }
+  }
+}
+
+void init_round() {
+  update_t = ivec2d(int, W, H, 0);
+  counter_t = 0;
+  fogged = ivec2d(int, W, H, 0);
+  tiles = vector<vector<Tile>>(W, vector<Tile>(H));
+  fog.clear();
+}
+
+void init_team() {
+  // unknown_tiles.clear();
+}
+
+void init_tiles(int iter) {
+  for (int x = 0; x < W; x++) {
+    for (int y = 0; y < H; y++) {
+      tiles[x][y].n_attacking_obstacles = 0;
+      tiles[x][y].n_attacking_enemies = 0;
+      tiles[x][y].planned_bomb_time = INF;
+    }
+  }
+
+  for (auto& bomber : bombers) {
+    for (int dx = -booster.view; dx <= booster.view; ++dx) {
+      int shift = (int)(sqrt(sqr(booster.view) - sqr(dx)) + EPS);
+      for (int dy = -shift; dy <= shift; ++dy) {
+        int x = bomber.x + dx;
+        int y = bomber.y + dy;
+        if (inside(x, y)) {
+          tiles[x][y].type = EMPTY;
+          tiles[x][y].last_seen_iter = iter;
+        }
+      }
+    }
+  }
+
+  for (auto& obstacle : obstacles) {
+    if (fogged[obstacle.x][obstacle.y]++ == 0) {
+      fog.push_back({obstacle.x, obstacle.y});
+    }
+    tiles[obstacle.x][obstacle.y].type = OBSTACLE;
+  }
+  for (auto& wall : walls) {
+    if (fogged[wall.x][wall.y]++ == 0) {
+      fog.push_back({wall.x, wall.y});
+    }
+    tiles[wall.x][wall.y].type = WALL;
+  }
+
+  auto add_unknown = [&](int x, int y) {
+    if (inside(x, y)) {
+      unknown_tiles.push_back({x, y});
+    }
+  };
+
+  int radius = booster.view + 1;
+  for (auto& bomber : bombers) {
+    for (int dx = -radius; dx <= radius; ++dx) {
+      int shift = (int)(sqrt(sqr(radius) - sqr(dx)) + EPS);
+      add_unknown(bomber.x + dx, bomber.y - shift);
+      if (shift) {
+        add_unknown(bomber.x + dx, bomber.y + shift);
+      }
+    }
+  }
+
+  for (int i = 0; i < sz(bombs); ++i) {
+    auto& bomb = bombs[i];
+    tiles[bomb.x][bomb.y].type = BOMB;
+    tiles[bomb.x][bomb.y].bomb_idx = i;
+  }
+}
+
+void init_fog() {
+  {
+    vector<Vec2> fog_;
+    for (auto& [x, y] : fog) {
+      if (tiles[x][y].type == EMPTY) {
+        continue;
+      }
+      fog_.push_back({x, y});
+    }
+    fog = fog_;
+  }
+
+  {
+    vector<Vec2> unknown_tiles_;
+    for (auto& [x, y] : unknown_tiles) {
+      if (tiles[x][y].last_seen_iter) {
+        continue;
+      }
+      unknown_tiles_.push_back({x, y});
+    }
+    unknown_tiles = unknown_tiles_;
+  }
+}
+
+struct BfsState {
+  int x, y, t;
+};
+BfsState UNDEF_STATE = BfsState{UNDEF, UNDEF, UNDEF};
+
+struct BfsResult {
+  vec3d(int) visited;
+  vec3d(BfsState) previous;
+  vec2d(int) dists;
+  vector<Vec2> farest_tiles;
+  int farest_dist;
+
+  vector<Vec2> recovery_way(int x, int y, int t) {
+    vector<Vec2> path;
+    while (x != UNDEF || y != UNDEF || t != UNDEF) {
+      path.push_back(Vec2{x, y});
+      auto prev = previous[x][y][t];
+      x = prev.x;
+      y = prev.y;
+      t = prev.t;
+    }
+    path.pop_back();
+    reverse(path.begin(), path.end());
+    return path;
+  }
+};
+
+BfsResult patrol_bfs_result;
+BfsResult ghost_bfs_result;
+BfsResult unknown_bfs_result;
+BfsResult fog_bfs_result;
+
+BfsResult run_bfs(int sx, int sy, int max_turns) {
+  auto dists = ivec2d(int, W, H, INF);
+  auto visited = ivec3d(int, W, H, max_turns + 1, 0);
+  auto previous = ivec3d(BfsState, W, H, max_turns + 1, UNDEF_STATE);
+  vector<Vec2> farest_tiles;
+  int farest_dist = 0;
+  queue<BfsState> q;
+
+  auto add = [&](int x, int y, int t, const BfsState& prev) {
+    if (!inside(x, y) || t > max_turns || visited[x][y][t]) {
+      return;
+    }
+    if (t > 0 && tiles[x][y].type != EMPTY) {
+      return;
+    }
+    auto time = t / booster.speed;
+    if (tiles[x][y].planned_bomb_time - EPS < time) {
+      return;
+    }
+    if (patrol_bfs_result.dists[x][y] < time + 1 + EPS) {
+      return;
+    }
+    if (ghost_bfs_result.dists[x][y] < 2 * time + 1 + EPS) {
+      return;
+    }
+    double time_width = 0.50;
+    for (auto& bomb_time : tiles[x][y].bomb_times) {
+      if (time - time_width - EPS < bomb_time && bomb_time < time + time_width + EPS) {
+        return;
+      }
+    }
+
+    if (t > farest_dist) {
+      farest_dist = t;
+      farest_tiles.clear();
+    }
+    if (t == farest_dist) {
+      farest_tiles.push_back({x, y});
+    }
+
+    q.push({x, y, t});
+    visited[x][y][t] = 1;
+    previous[x][y][t] = prev;
+    chmin(dists[x][y], t);
+  };
+
+  add(sx, sy, 0, UNDEF_STATE);
+
+  while (!q.empty()) {
+    auto state = q.front();
+    auto [x, y, t] = state;
+    q.pop();
+    for (auto& dir : D4) {
+      int nx = x + dir.dx;
+      int ny = y + dir.dy;
+      int nt = t + 1;
+      add(nx, ny, nt, state);
+    }
+  }
+
+  return BfsResult{visited, previous, dists, farest_tiles, farest_dist};
+}
+
+BfsResult run_typed_bfs(string type, int max_turns) {
+  auto dists = ivec2d(int, W, H, INF);
+  queue<BfsState> q;
+
+  auto add = [&](int x, int y, int t) {
+    if (!inside(x, y) || t > max_turns || dists[x][y] != INF) {
+      return;
+    }
+    if (tiles[x][y].type != EMPTY && type != "ghost") {
+      return;
+    }
+    q.push({x, y, t});
+    dists[x][y] = t;
+  };
+
+  if (type == "fog") {
+    for (auto& [x, y] : fog) {
+      if (tiles[x][y].type == OBSTACLE) {
+        add(x, y, 0);
+      }
+    }
+  } else if (type == "unknown") {
+    for (auto& [x, y] : unknown_tiles) {
+      add(x, y, 0);
+    }
+  } else if (type == "patrol" || type == "ghost") {
+    for (auto& mob : mobs) {
+      if (mob.type == type) {
+        add(mob.x, mob.y, 0);
+      }
+    }
+  } else {
+    throw "Unknown type";
+  }
+
+  while (!q.empty()) {
+    auto state = q.front();
+    auto [x, y, t] = state;
+    q.pop();
+    for (auto& dir : D4) {
+      int nx = x + dir.dx;
+      int ny = y + dir.dy;
+      int nt = t + 1;
+      add(nx, ny, nt);
+    }
+  }
+  BfsResult ret;
+  ret.dists = dists;
+  return ret;
+}
+
+queue<system_clock::time_point> queries_queue;
+
+void wait_to_query() {
+  if (sz(queries_queue) < 3) {
+    return;
+  }
+  return;  // FIXME
+  auto now = system_clock::now();
+  auto elapsed = duration_cast<milliseconds>(now - queries_queue.front());
+  auto timelimit = milliseconds(1000);
+  if (elapsed < timelimit) {
+    auto next_turn_tp = queries_queue.front() + timelimit;
+    sleep_wait(next_turn_tp);
+  }
+}
+
+void did_query() {
+  auto now = system_clock::now();
+  queries_queue.push(now);
+  while (sz(queries_queue) > 3) {
+    queries_queue.pop();
+  }
+}
+
+#define QUERY(f) [&](){ httplib::Result res; for (int attempt = 3; attempt--; ) { wait_to_query(); res = f; did_query(); if (res->status == 200) break; dbg(res->status, res->body); }; return res; }()
+
+void permanent_draw(RewindClient& rc) {
+  rc.set_layer(0, true);
+  for (int i = 0; i < W; ++i) {
+    for (int j = 0; j < H; ++j) {
+      int x1 = i * S;
+      int y1 = j * S;
+      rc.rectangle(Vec2{x1, y1}, Vec2{S, S}, BLACK);
+      int w = 1;
+      rc.rectangle(Vec2{x1 + w, y1 + w}, Vec2{S - 2 * w, S - 2 * w}, WHITE, true);
+      rc.popup(Vec2{x1, y1}, Vec2{S, S}, "x: %d, y: %d", i, j);
+    }
+  }
+}
+
+void draw(RewindClient& rc, int iter, int max_turns) {
+  int w = 5;
+  rc.set_layer(1);
+  rc.set_layer_name(1, "obstacles & walls");
+  for (auto& obstacle : obstacles) {
+    int x = obstacle.x * S;
+    int y = obstacle.y * S;
+    rc.rectangle(Vec2{x + w, y + w}, Vec2{S - 2 * w, S - 2 * w}, GREEN, true);
+  }
+  for (auto& wall : walls) {
+    int x = wall.x * S;
+    int y = wall.y * S;
+    rc.rectangle(Vec2{x + w, y + w}, Vec2{S - 2 * w, S - 2 * w}, GRAY, true);
+  }
+
+  {
+    rc.set_layer(6);
+    rc.set_layer_name(6, "fog");
+    rc.set_opacity(64);
+    for (auto& [x, y] : fog) {
+      auto color = tiles[x][y].type == OBSTACLE ? GREEN : GRAY;
+      rc.rectangle(Vec2{x * S + w, y * S + w}, Vec2{S - 2 * w, S - 2 * w}, color, true);
     }
     rc.set_opacity(255);
-    rc.text(center, HEX_SIZE / 3, gray::Black, "%d", tile.food.amount);
   }
 
   rc.set_layer(2);
-  rc.set_layer_name(2, "Ants");
-  // Draw ants oriented by last move; support up to three ants per hex and
-  // color‑code by role
-  auto draw_ant = [&](const Ant &ant, const Point &center, double angle) {
-    uint32_t color = ant.type_color();
-    rc.set_opacity(ant.food_opacity());
-
-    double seg = HEX_SIZE * 0.25; // base radius for body segments
-    double r_head = seg * 0.8;
-    double r_thorax = seg * 0.9;
-    double r_abdomen = seg * 1.1;
-    // orientation unit vector (points from previous cell toward current)
-    double ux = cos(angle);
-    double uy = sin(angle);
-
-    Point head = {center.x + ux * seg * 0.9, center.y + uy * seg * 0.9};
-    Point thorax = center;
-    Point abdomen = {center.x - ux * seg * 1.1, center.y - uy * seg * 1.1};
-
-    // body segments
-    rc.circle(head, r_head, color, true);
-    rc.circle(thorax, r_thorax, color, true);
-    rc.circle(abdomen, r_abdomen, color, true);
-
-    auto hash_color = ant.hash_color();
-    auto k_radius = 0.2;
-    rc.set_opacity(255);
-    rc.circle(head, r_head * k_radius, hash_color, true);
-    rc.circle(thorax, r_thorax * k_radius, hash_color, true);
-    rc.circle(abdomen, r_abdomen * k_radius, hash_color, true);
-
-    string msg = "";
-    switch (ant.type) {
-    case WORKER:
-      msg = "WORKER";
-      break;
-    case WARRIOR:
-      msg = "WARRIOR";
-      break;
-    case SCOUT:
-      msg = "SCOUT";
-      break;
-    default:
-      msg = "UNKNOWN";
-      break;
-    }
-    msg += "\nID: " + ant.id;
-    msg += "\nHealth: " + to_string(ant.health) +
-           "\nFood: " + to_string(ant.food.amount) + " / " +
-           to_string(ant.food_capacity);
-    msg += "\nPosition: " + to_string(ant.position.q) + ", " +
-           to_string(ant.position.r);
-    if (!ant.lastMove.empty()) {
-      auto last_hex = ant.lastMove[0];
-      msg += "\nLast Move: " + to_string(last_hex.q) + ", " +
-             to_string(last_hex.r);
-    }
-    rc.popup_round(abdomen, r_abdomen, msg.c_str());
-  };
-
-  for (const auto &ants_list : {ants, enemy_ants}) {
-    map<Hex, vector<const Ant *>> ants_by_hex;
-    for (const auto &ant : ants_list) {
-      ants_by_hex[ant.position].push_back(&ant);
-    }
-
-    for (const auto &[hex, group] : ants_by_hex) {
-      // offsets for up to three ants (center, top‑left, bottom‑right)
-      const vector<Point> offsets = {
-          {0.0, 0.0},
-          {-HEX_SIZE * 0.35, -HEX_SIZE * 0.2},
-          {HEX_SIZE * 0.35, HEX_SIZE * 0.2},
-      };
-
-      for (size_t i = 0; i < group.size() && i < offsets.size(); ++i) {
-        const Ant *ant = group[i];
-        Point base = hex_to_pixel(hex, HEX_SIZE);
-        Point curr_pix = base + offsets[i];
-        double angle = 0.0;
-        draw_ant(*ant, curr_pix, angle);
-      }
-    }
+  rc.set_layer_name(2, "walls");
+  for (auto& bomb : bombs) {
+    int x = bomb.x * S;
+    int y = bomb.y * S;
+    rc.circle(Vec2{x + S / 2, y + S / 2}, S / 2 - w / 2, RED, !bomb.planned);
   }
-}
 
-void draw_moves(RewindClient &rc, const vector<Ant> &ants,
-                const map<string, DistList> &ant_moves) {
   rc.set_layer(3);
-  rc.set_layer_name(3, "Moves");
-
-  map<Hex, int> total_hex_counts;
-  for (auto &ant : ants) {
-    auto it = ant_moves.find(ant.id);
-    if (it == ant_moves.end()) {
-      continue;
-    }
-    const DistList &moves = it->second;
-    if (moves.empty()) {
-      continue;
-    }
-    total_hex_counts[ant.position] += 1;
-    for (auto &[hex, dist] : moves) {
-      total_hex_counts[hex] += 1;
-    }
+  rc.set_layer_name(3, "bombers");
+  for (auto& bomber : bombers) {
+    int x = bomber.x * S;
+    int y = bomber.y * S;
+    rc.circle(Vec2{x + S / 2, y + S / 2}, S / 2 - w, BLUE, true);
   }
 
-  map<Hex, int> hex_counts;
-
-  auto hex_to_shifted_pixel = [&](const Hex &hex) {
-    auto hex_count = hex_counts[hex]++;
-    double angle = 2 * M_PI * hex_count / total_hex_counts[hex];
-    double radius = HEX_SIZE * 0.2;
-    auto center = hex_to_pixel(hex, HEX_SIZE);
-    return Point{center.x + radius * cos(angle),
-                 center.y + radius * sin(angle)};
-  };
-
-  for (auto &ant : ants) {
-    auto it = ant_moves.find(ant.id);
-    if (it == ant_moves.end()) {
-      continue;
+  if (bombers.size()) {
+    int lx = bombers[0].x;
+    int ly = bombers[0].y;
+    int rx = bombers[0].x;
+    int ry = bombers[0].y;
+    for (auto& bomber : bombers) {
+      lx = min(lx, bomber.x);
+      ly = min(ly, bomber.y);
+      rx = max(rx, bomber.x);
+      ry = max(ry, bomber.y);
     }
-    const DistList &moves = it->second;
-    if (moves.empty()) {
-      continue;
-    }
-
-    Point start = hex_to_shifted_pixel(ant.position);
-    for (auto &[hex, dist] : moves) {
-      Point end = hex_to_shifted_pixel(hex);
-      rc.line(start, end, ant.hash_color());
-      start = end;
-    }
+    int bb = max(rx - lx, ry - ly) + 10;
+    int sx = bombers_x * S;
+    int sy = bombers_y * S;
+    rc.camera_view("Our bombers", Vec2{sx, sy}, bb * S);
   }
-}
 
-void init_loop() {
-  tiles.clear();
-  blocks.clear();
-  memset(_fast_tiles, 0, sizeof(_fast_tiles));
+  rc.set_layer(4);
+  rc.set_layer_name(4, "enemies");
+  for (auto& enemy : enemies) {
+    int x = enemy.x * S;
+    int y = enemy.y * S;
+    rc.circle(Vec2{x + S / 2, y + S / 2}, S / 2 - w, BLUE);
+  }
+
+  rc.set_layer(7);
+  rc.set_layer_name(7, "unknown");
+  for (auto& [x, y] : unknown_tiles) {
+    int dist = unknown_bfs_result.dists[x][y];
+    if (dist == INF) {
+      continue;
+    }
+    rc.rectangle(Vec2{x * S + w, y * S + w}, Vec2{S - 2 * w, S - 2 * w}, YELLOW, true);
+  }
+  rc.set_opacity(255);
+
+  // counter_t++;
+  // int radius = max_turns + 1;
+  // for (auto& bomber : bombers) {
+  //   for (int dx = -radius; dx <= radius; ++dx) {
+  //     int shift = radius - abs(dx);
+  //     for (int dy = -shift; dy <= shift; ++dy) {
+  //       int x = bomber.x + dx;
+  //       int y = bomber.y + dy;
+  //       if (!inside(x, y)) {
+  //         continue;
+  //       }
+  //       if (update_t[x][y] == counter_t) {
+  //         continue;
+  //       }
+  //       update_t[x][y] = counter_t;
+
+  //       int dist = unknown_bfs_result.dists[x][y];
+  //       if (dist == INF) {
+  //         continue;
+  //       }
+  //       rc.set_opacity(100 - dist * 100 / max_turns);
+  //       rc.rectangle(Vec2{x * S + w, y * S + w}, Vec2{S - 2 * w, S - 2 * w}, PURPLE, true);
+  //       rc.popup(Vec2{x * S + w, y * S + w}, Vec2{S - 2 * w, S - 2 * w}, "unknown dist: %d", dist);
+  //     }
+  //   }
+  // }
+  // rc.set_opacity(255);
+
+  rc.set_layer(5);
+  rc.set_layer_name(5, "mobs");
+  for (auto& mob : mobs) {
+    int x = mob.x * S;
+    int y = mob.y * S;
+    auto color = mob.type == "ghost"? MAGENTA : ORANGE;
+    rc.rectangle(Vec2{x + w, y + w}, Vec2{S - 2 * w, S - 2 * w}, color, true);
+  }
 }
 
 int round_loop(ArgumentParser &parser) {
@@ -830,11 +1097,12 @@ int round_loop(ArgumentParser &parser) {
   string round_name = parser.get("round", "");
   string round_turn = parser.get("turn", "1");
   int total_iter = stoi(parser.get("iter", "0"));
-  bool run_locally = !round_name.empty();
-  dbg(run_locally);
+  // bool run_locally = !round_name.empty();
+  // dbg(run_locally);
+  system_clock::time_point start_time, end_time;
 
   if (round_name.empty()) {
-    round_name = wait_next_round();
+    tie(round_name, start_time, end_time) = wait_next_round();
   }
 
   int rewind_port = stoi(parser.get("rewind_port", "9111"));
@@ -856,49 +1124,102 @@ int round_loop(ArgumentParser &parser) {
     output_stream.close();
   };
 
-  auto load_json = [&](json &data, const string filename) {
-    auto turn_folder = round_folder / round_turn;
-    auto input_file = turn_folder / filename;
-    if (!exists(input_file)) {
-      throw runtime_error("File " + input_file.string() + " does not exist");
-    }
-    ifstream input_stream(input_file);
-    data = json::parse(input_stream);
-  };
+  // auto load_json = [&](json &data, const string filename) {
+  //   auto turn_folder = round_folder / round_turn;
+  //   auto input_file = turn_folder / filename;
+  //   if (!exists(input_file)) {
+  //     throw runtime_error("File " + input_file.string() + " does not exist");
+  //   }
+  //   ifstream input_stream(input_file);
+  //   data = json::parse(input_stream);
+  // };
 
   const string arena_file = "arena.json";
+  const string booster_file = "booster.json";
   const string logs_file = "logs.json";
   const string moves_file = "moves.json";
   const string result_file = "result.json";
 
-  double total_moved_percent = 0;
-  int n_moved_percent = 0;
-  set<string> seen_ants;
-  for (int iter = 0; iter < total_iter || total_iter == 0;
-       ++iter, rc.end_frame()) {
+  json booster_json;
+  int prev_team_size = -1;
+  for (int iter = 0; iter < total_iter || total_iter == 0; ++iter, rc.end_frame()) {
     auto start_clock = system_clock::now();
+    auto start_clock_sec = std::chrono::duration<double>(start_clock.time_since_epoch()).count();
     json arena_json;
     // json logs_json;
-    if (run_locally) {
-      assert(total_iter > 0);
-      int int_round_turn = stoi(round_turn);
-      round_turn = to_string(int_round_turn + 1);
+    // if (run_locally) {
+    //   assert(total_iter > 0);
+    //   int int_round_turn = stoi(round_turn);
+    //   round_turn = to_string(int_round_turn + 1);
 
-      try {
-        load_json(arena_json, arena_file);
-        // load_json(logs_json, logs_file);
-      } catch (const runtime_error &e) {
-        cerr << "Error loading dump: " << e.what() << nl;
-        continue;
+    //   try {
+    //     load_json(arena_json, arena_file);
+    //     // load_json(logs_json, logs_file);
+    //   } catch (const runtime_error &e) {
+    //     cerr << "Error loading dump: " << e.what() << nl;
+    //     continue;
+    //   }
+    // } else {
+    dbg(iter);
+    {
+      if (iter % 10 == 0) {
+        auto booster_response = QUERY(client->Get("/api/booster"));
+        if (booster_response->status != 200) {
+          dbg(booster_response->status, booster_response->body);
+          return 0;
+        }
+        booster_json = json::parse(booster_response->body);
+        save_json(booster_json, booster_file);
+
+        booster = Booster::from_json(booster_json["state"]);
+
+        if (booster.points > 0) {
+          auto make_booster = [&](string s) {
+            auto booster_json = json::object();
+            booster_json["booster"] = s;
+            QUERY(client->Post("/api/booster", booster_json.dump(), "application/json"));
+          };
+
+          if (booster.bombs < 2) {
+            make_booster("bomb_count");
+          } else if (booster.bomb_delay == 8000) {
+            make_booster("bomb_delay");
+          } else if (booster.bomb_range == 1) {
+            make_booster("bomb_range");
+          } else if (booster.speed == 2) {
+            make_booster("speed");
+          } else if (booster.armor == 0) {
+            make_booster("armor");
+          } else if (booster.speed == 3) {
+            make_booster("speed");
+          } else if (booster.view == 5) {
+            make_booster("vision");
+          } else if (booster.armor == 1) {
+            make_booster("armor");
+          } else if (booster.speed == 4) {
+            make_booster("speed");
+          } else if (booster.view == 7) {
+            make_booster("vision");
+          } else if (booster.bombs < 3) {
+            make_booster("bomb_count");
+          } else {
+            make_booster("vision");
+          }
+        }
       }
-    } else {
-      auto arena_response = client->Get("/api/arena");
+
+      auto arena_response = QUERY(client->Get("/api/arena"));
       if (arena_response->status != 200) {
         dbg(arena_response->status, arena_response->body);
         return 0;
       }
       arena_json = json::parse(arena_response->body);
-      round_turn = to_string(arena_json["turnNo"]);
+      string arena_round = arena_json["round"];
+      if (round_name != arena_round) {
+        return 0;
+      }
+      round_turn = to_string(iter);
+      // round_turn = to_string(arena_json["turnNo"]);
 
       // auto logs_response = client->Get("/api/logs");
       // if (logs_response->status != 200) {
@@ -910,466 +1231,226 @@ int round_loop(ArgumentParser &parser) {
       save_json(arena_json, arena_file);
       // save_json(logs_json, logs_file);
     }
-    dbg(round_turn, arena_json["score"]);
 
-    rc.log_text("Round: %s", round_name.c_str());
-    rc.log_text("Turn: %s", round_turn.c_str());
-    rc.log_text("Score: %d", (int)arena_json["score"]);
-    rc.log_text("Ants: %d", (int)arena_json["ants"].size());
+    auto start_compute = system_clock::now();
 
-    int n_missed = (int)(arena_json["turnNo"]) - (int)seen_ants.size();
-    dbg(n_missed);
-    rc.log_text("Missed ants: %d", n_missed);
-
-    ZERO_HEX = {arena_json["spot"]["q"], arena_json["spot"]["r"]};
-    ZERO_HEX.q = ZERO_HEX.q ^ (ZERO_HEX.q & 1); // Adjust q to be even
-    ZERO_HEX.r = ZERO_HEX.r ^ (ZERO_HEX.r & 1); // Adjust r to be even
-
-    spot = Hex::from_json(arena_json["spot"]);
-
-    for (auto &[_, tile] : tiles) {
-      tile.hidden += 1;
+    if (iter == 0) {
+      W = arena_json["map_size"][0];
+      H = arena_json["map_size"][1];
+      permanent_draw(rc);
+      init_round();
     }
+  
+    auto raw_score = (int)arena_json["raw_score"];
+    dbg(round_turn, raw_score);
+    read_json(arena_json);
 
-    for (auto &tile_json : arena_json["map"]) {
-      Hex hex = Hex::from_json(tile_json);
-      auto &tile = tiles[hex];
-      tile.cost = tile_json.value("cost", 0);
-      tile.type = tile_json.value("type", 0);
-      tile.food = Food();
-      tile.hidden = 0;
-      tile.enemy_attack = 0;
-      tile.enemy_health = 0;
-      tile.under_attack = 0;
+    if (prev_team_size < sz(bombers)) {
+      init_team();
     }
+    prev_team_size = sz(bombers);
 
-    for (auto &food_json : arena_json["food"]) {
-      Hex hex = Hex::from_json(food_json);
-      auto &tile = tiles[hex];
-      tile.food = Food::from_json(food_json);
-    }
-
-    vector<Ant> ants;
-    for (auto &ant_json : arena_json["ants"]) {
-      auto ant = Ant::from_json(ant_json);
-      seen_ants.insert(ant.id);
-      ants.push_back(ant);
-    }
-    vector<Hex> anthills;
-    for (auto &home_json : arena_json["home"]) {
-      Hex hex = Hex::from_json(home_json);
-      anthills.push_back(hex);
-      auto &tile = tiles[hex];
-      tile.my_anthill = true;
-    }
-    if (anthills.empty()) {
-      cerr << "No anthills found!" << nl;
-      continue;
-    }
-
-    vector<Ant> enemy_ants;
-    for (auto &enemy_json : arena_json["enemies"]) {
-      enemy_ants.push_back(Ant::from_json(enemy_json));
-    }
-    for (auto &enemy_ant : enemy_ants) {
-      auto &tile = tiles[enemy_ant.position];
-      tile.enemy_attack += enemy_ant.attack;
-      tile.enemy_health += enemy_ant.health;
-      for (auto &hex : enemy_ant.position.neighbors(1)) {
-        auto &tile = tiles[hex];
-        tile.under_attack += enemy_ant.attack;
-      }
-    }
-
-    set<Hex> under_anthill;
-    for (auto &[tile_hex, tile] : tiles) {
-      if (tile.type != ANTHILL || tile.my_anthill) {
-        continue;
-      }
-      for (auto &hex : tile_hex.neighbors(2)) {
-        under_anthill.insert(hex);
-      }
-    }
-    for (auto &hex : under_anthill) {
-      auto &tile = tiles[hex];
-      tile.under_attack += ANTHILL_ATTACK;
-    }
-
-    draw_map(rc, tiles, ants, enemy_ants);
-
-    vector<Hex> foods;
-    for (auto &[hex, tile] : tiles) {
-      if (tile.food.amount && !tile.my_anthill) {
-        foods.push_back(hex);
-      }
-    }
-
-    blocks.clear();
-
-    for (auto &[hex, tile] : tiles) {
-      set_fast_tile(hex, tile);
-    }
-
-    auto run_bfs = [&](const Hex &start, const int &speed, const int &health,
-                       int block_type) -> Dists {
-      Dists dists;
-
-      // priority_queue<pair<TileDist, Hex>, vector<pair<TileDist, Hex>>,
-      // greater<pair<TileDist, Hex>>> h;
-      queue<Hex> q[3];
-
-      auto add = [&](const Hex &hex, const TileDist &d, int q_index) {
-        auto p = dists.find(hex);
-        if (p == dists.end()) {
-          dists[hex] = d;
-        } else if (p->second <= d) {
-          return;
-        } else {
-          p->second = d;
-        }
-        q[q_index].push(hex);
-        // h.push({d, hex});
-      };
-
-      TileDist start_dist;
-      start_dist.n_moves = 0;
-      start_dist.n_actions = 0;
-      start_dist.damage = 0;
-      start_dist.speed = speed;
-      start_dist.parent = UNDEF_HEX;
-      add(start, start_dist, 0);
-      while (q[0].size() || q[1].size() || q[2].size()) {
-        while (q[0].empty()) {
-          q[0] = std::move(q[1]);
-          q[1] = std::move(q[2]);
-          q[2] = std::queue<Hex>();
-        }
-
-        auto hex = q[0].front();
-        q[0].pop();
-        auto &dist = dists[hex];
-
-        for (auto &next_hex : hex.neighbors()) {
-          if (next_hex == spot) {
-            continue;
-          }
-          auto tile = get_fast_tile(next_hex);
-          bool has_tile = tile != nullptr;
-          if (!tile) {
-            tile = &DEFAULT_TILE;
-          }
-          if (tile->blocked()) {
-            continue;
-          }
-          auto next_dist = dist;
-          next_dist.add(*tile);
-          next_dist.parent = hex;
-          next_dist.damage += tile->under_attack;
-          if (next_dist.damage >= health) {
-            continue;
-          }
-          if (!has_tile && dist.n_moves != next_dist.n_moves) {
-            continue;
-          }
-          if (block_type != UNDEF) {
-            auto it = blocks.find(next_hex);
-            if (it != blocks.end() &&
-                !it->second.check(block_type, next_dist.n_moves)) {
-              continue;
-            }
-          }
-          add(next_hex, next_dist, tile->cost);
-        }
-      }
-      return dists;
-    };
-
-    auto ant_run_bfs = [&](const Ant &ant, int block_type) {
-      return run_bfs(ant.position, ant.speed, ant.health, block_type);
-    };
-
-    map<int, Dists> dists_from_anthills;
-
-    auto run_bfs_from_anthills = [&](int speed) -> Dists & {
-      if (dists_from_anthills.count(speed)) {
-        return dists_from_anthills[speed];
-      }
-
-      Dists dists;
-      for (auto &anthill : anthills) {
-        auto d = run_bfs(anthill, speed, INF, UNDEF);
-        for (auto &[hex, dist] : d) {
-          if (dists.count(hex) && dists[hex] <= dist) {
-            continue;
-          }
-          dists[hex] = dist;
-        }
-      }
-      return dists_from_anthills[speed] = dists;
-    };
-
-    vector<Dists> ants_dists;
-    typedef tuple<double, int, int, int> FoodQueueItem;
-    priority_queue<FoodQueueItem, vector<FoodQueueItem>, greater<FoodQueueItem>>
-        food_queue;
-
-    for (int ant_idx = 0; ant_idx < sz(ants); ant_idx += 1) {
-      auto &ant = ants[ant_idx];
-      auto dists = ant_run_bfs(ant, UNDEF);
-      ants_dists.push_back(dists);
-      const auto &return_dists = run_bfs_from_anthills(ant.speed);
-
-      if (ant.left_capacity()) {
-        for (int food_idx = 0; food_idx < sz(foods); food_idx += 1) {
-          auto &hex = foods[food_idx];
-          auto &tile = tiles[hex];
-          auto &food = tile.food;
-          if (ant.food.type && ant.food.type != food.type) {
-            continue;
-          }
-          if (!dists.count(hex) || !return_dists.count(hex)) {
-            continue;
-          }
-          auto return_dist = return_dists.at(hex);
-          auto dist = dists.at(hex);
-          if (dist.damage + return_dist.damage >= ant.health) {
-            continue;
-          }
-          auto amount = min(food.amount, ant.left_capacity());
-          auto norm_dist = (dist.dist() + return_dist.dist()) / amount;
-          // FIXME ignore if dist more then dist from ant to anthill
-          food_queue.push({norm_dist, dist.n_moves, ant_idx, food_idx});
-        }
-      }
-    }
-
-    map<int, Hex> ant_targets;
-    vector<int> taken_foods(sz(foods), 0);
-
-    map<Hex, Block> food_blocks;
-    while (food_queue.size()) {
-      auto [dist, n_moves, ant_idx, food_idx] = food_queue.top();
-      food_queue.pop();
-      if (ant_targets.count(ant_idx)) {
-        continue;
-      }
-      auto &hex = foods[food_idx];
-      int left_food = tiles[hex].food.amount - taken_foods[food_idx];
-      if (left_food <= 0) {
-        continue;
-      }
-
-      auto &ant = ants[ant_idx];
-      if (!food_blocks[hex].check(ant.type, n_moves)) {
-        continue;
-      }
-      food_blocks[hex].block(ant.type, n_moves);
-
-      ant_targets[ant_idx] = hex;
-      int taken_food = min(left_food, ant.left_capacity());
-      taken_foods[food_idx] += taken_food;
-    }
-
-    for (auto ant_idx = 0; ant_idx < sz(ants); ant_idx += 1) {
-      if (ant_targets.count(ant_idx)) {
-        continue;
-      }
-
-      auto &ant = ants[ant_idx];
-      auto &dists = ants_dists[ant_idx];
-      if (ant.food.amount) {
-        int anthill_dist = INF;
-        for (auto &anthill : anthills) {
-          if (anthill == spot && sz(ants) < ANTS_LIMIT * 0.95) {
-            continue;
-          }
-          auto it = dists.find(anthill);
-          if (it == dists.end()) {
-            continue;
-          }
-          auto dist = it->second;
-          if (chmin(anthill_dist, dist.n_moves)) {
-            ant_targets[ant_idx] = anthill;
-          }
-        }
-      } else {
-        double best_score = -INF;
-        for (auto &[hex, dist] : dists) {
-          int hidden_counter = 0;
-          for (auto &target : hex.neighbors(ant.view)) {
-            auto it = tiles.find(target);
-            hidden_counter += it == tiles.end() ? 1 : 0;
-          }
-          double hidden_score = hidden_counter / (dist.dist() + 1);
-          if (chmax(best_score, hidden_score)) {
-            ant_targets[ant_idx] = hex;
-          }
-        }
-      }
-    }
-
-    vector<int> ants_order;
-    for (auto &[ant_idx, _] : ant_targets) {
-      ants_order.push_back(ant_idx);
-    }
+    init_tiles(iter);
 
     {
-      auto &return_dists = run_bfs_from_anthills(1);
-
-      auto get_dist = [&](const Hex &hex) -> double {
-        auto it = return_dists.find(hex);
-        if (it == return_dists.end()) {
-          return INF;
+      map<string, PlannedBomb> planned_bombs_;
+      for (auto& bomber : bombers) {
+        if (!bomber.can_move && planned_bombs.count(bomber.id)) {
+          auto& b = planned_bombs_[bomber.id] = planned_bombs[bomber.id];
+          add_planned_bomb(b.x, b.y, b.t - start_clock_sec);
         }
-        return it->second.dist();
-      };
-
-      sort(all(ants_order), [&](int a, int b) {
-        auto a_target_dist = get_dist(ant_targets[a]);
-        auto b_target_dist = get_dist(ant_targets[b]);
-        if (abs(a_target_dist - b_target_dist) > EPS) {
-          return a_target_dist > b_target_dist;
-        }
-        auto a_ant_dist = ants_dists[a].at(ants[a].position).dist();
-        auto b_ant_dist = ants_dists[b].at(ants[b].position).dist();
-        return a_ant_dist < b_ant_dist;
-      });
-    }
-
-    auto recovery_way = [&](const Dists &dists, const Hex &target) {
-      DistList way;
-      auto x = target;
-      for (;;) {
-        const auto &dist = dists.at(x);
-        if (dist.parent == UNDEF_HEX) {
-          break;
-        }
-        way.push_back({x, dist});
-        x = dist.parent;
       }
-      reverse(way.begin(), way.end());
-      return way;
-    };
-
-    for (auto &ant : ants) {
-      blocks[ant.position].block(ant.type, 0);
+      planned_bombs = planned_bombs_;
     }
 
-    map<string, DistList> ant_moves;
-    auto moves_json = json::array();
-    int n_skipped = 0;
-    for (auto &ant_idx : ants_order) {
-      auto &ant = ants[ant_idx];
-      auto &target = ant_targets[ant_idx];
+    init_bomb_times();
+    init_obstacles();
+    init_enemies();
+    init_fog();
 
-      DistList way;
-      bool ok;
-      {
-        auto &ant_dists = ants_dists[ant_idx];
-        ok = ant_dists.count(target);
-        if (ok) {
-          way = recovery_way(ants_dists[ant_idx], target);
-          for (auto &[hex, dist] : way) {
-            if (!blocks[hex].check(ant.type, dist.n_moves)) {
-              ok = false;
-              break;
+    auto json_bombers = json::array();
+    int predicted_turns = 2 * booster.speed;
+    int max_turns = 2 * booster.view;
+
+    patrol_bfs_result = run_typed_bfs("patrol", max_turns);
+    ghost_bfs_result = run_typed_bfs("ghost", max_turns);
+    unknown_bfs_result = run_typed_bfs("unknown", INF);
+    fog_bfs_result = run_typed_bfs("fog", INF);
+
+    vector<BfsResult> bfs_results(sz(bombers));
+    for (auto& bomber : bombers) {
+      bomber.only_run = false;
+    }
+    for (;;) {
+      double opt = -INF;
+      int opt_bomber_idx = UNDEF;
+      string opt_message = "";
+      vector<Vec2> opt_way;
+      BfsState opt_state = UNDEF_STATE;
+      for (auto& bomber : bombers) {
+        if (!bomber.can_move) {
+          continue;
+        }
+        int x = bomber.x;
+        int y = bomber.y;
+        auto& bfs_result = bfs_results[bomber.index] = run_bfs(x, y, max_turns);
+
+        int lx = max(0, x - max_turns);
+        int ly = max(0, y - max_turns);
+        int rx = min(W - 1, x + max_turns);
+        int ry = min(H - 1, y + max_turns);
+        // bool found = false;
+        for (int tx = lx; tx <= rx; ++tx) {
+          for (int ty = ly; ty <= ry; ++ty) {
+            if (bfs_result.dists[tx][ty] == INF) {
+              continue;
+            }
+            if (tiles[tx][ty].bomb_times.size()) {
+              continue;
+            }
+            double score = tiles[tx][ty].obstacle_score();
+            // found = true;
+
+            double enemy_score = 0;
+            if (bfs_result.dists[tx][ty] <= booster.speed) {
+              enemy_score = tiles[tx][ty].enemies_score();
+            }
+            score += enemy_score * 0.1;
+
+            double ghost_score = 0;
+            double delta = abs(bfs_result.dists[tx][ty] / booster.speed + booster.bomb_delay - ghost_bfs_result.dists[tx][ty]);
+            if (delta <= 1) {
+              ghost_score = 0.1;
+            }
+            score += ghost_score;
+
+            if (fog_bfs_result.dists[tx][ty] < INF) {
+              score -= fog_bfs_result.dists[tx][ty] * 1e-3;
+            }
+            if (unknown_bfs_result.dists[tx][ty] < INF) {
+              score -= unknown_bfs_result.dists[tx][ty] * 4e-3;
+            }
+            score += 1e-4 * rand() / (double)RAND_MAX;
+            if (bomber.only_run) {
+              double r = 0.99 + 0.02 * rand() / (double)RAND_MAX;
+              score *= r;
+            }
+
+            double exploration_coeff = 1e-6;
+            double exploration_score = (abs(tx - bombers_x) + abs(ty - bombers_y)) - (abs(tx - x) + abs(ty - y));
+            score += exploration_score * exploration_coeff;
+
+            score /= bfs_result.dists[tx][ty] + 1;
+
+            if (chmax(opt, score)) {
+              opt_bomber_idx = bomber.index;
+              opt_state = {tx, ty, bfs_result.dists[tx][ty]};
+              opt_message = "";
+              if (enemy_score > 0) {
+                opt_message += "E";
+              }
+              if (ghost_score > 0) {
+                opt_message += "G";
+              }
             }
           }
         }
       }
-
-      if (!ok) {
-        auto dists = ant_run_bfs(ant, ant.type);
-        if (!dists.count(target)) {
-          n_skipped += 1;
-          continue;
-        }
-        way = recovery_way(dists, target);
+      dbg(opt_bomber_idx);
+      if (opt_bomber_idx == UNDEF) {
+        break;
       }
 
-      ant_moves[ant.id] = way;
-      auto next_position = ant.position;
+      auto& bomber = bombers[opt_bomber_idx];
 
-      auto way_json = json::array();
-      for (auto &[hex, dist] : way) {
-        if (dist.n_moves) {
-          break;
-        }
-        next_position = hex;
-        way_json.push_back(
-            {{"q", hex.q + ZERO_HEX.q}, {"r", hex.r + ZERO_HEX.r}});
+
+      auto to_end = chrono::duration_cast<chrono::milliseconds>(end_time - start_clock);
+      auto time_to_die = minutes(1) * (2 + sz(bombers));
+      if (sz(bombers) < 3 && time_to_die < to_end) {
+        opt_state = {bomber.x, bomber.y, 0};
       }
 
-      for (int i = 0; i < way.size(); i++) {
-        if (i + 1 == sz(way) ||
-            way[i].second.n_moves != way[i + 1].second.n_moves) {
-          auto &hex = way[i].first;
-          blocks[hex].block(ant.type, way[i].second.n_moves);
-          break;
-        }
+      auto& bfs_result = bfs_results[opt_bomber_idx];
+      auto way = bfs_result.recovery_way(opt_state.x, opt_state.y, opt_state.t);
+      bomber.can_move = false;
+
+      if (!bomber.only_run) {
+        planned_bombs[bomber.id] = {opt_state.x, opt_state.y, opt_state.t / booster.speed};
+        add_planned_bomb(opt_state.x, opt_state.y, opt_state.t / booster.speed);
+        init_bomb_times();
+        init_obstacles();
+        init_enemies();
+        rc.log_text("Bomber #%d go to %d %d in %d turns: %s", bomber.index, opt_state.x, opt_state.y, opt_state.t, opt_message.c_str());
       }
 
-      blocks[ant.position].unblock(ant.type, 0);
+      bool trimmed = sz(way) > predicted_turns;
+      if (trimmed) {
+        way.resize(predicted_turns);
+      }
 
-      auto move_json = json::object();
-      move_json["ant"] = ant.id;
-      move_json["path"] = way_json;
-      moves_json.push_back(move_json);
+      auto json_bomber = json::object();
+      json_bomber["id"] = bomber.id;
+      auto json_path = json::array();
+      for (auto& p : way) {
+        auto json_p = json::array();
+        json_p.push_back(p.x);
+        json_p.push_back(p.y);
+        json_path.push_back(json_p);
+      }
+      json_bomber["path"] = json_path;
+
+      if (!trimmed && !bomber.only_run) {
+        auto json_bombs = json::array();
+        auto json_bomb = json::array();
+        json_bomb.push_back(opt_state.x);
+        json_bomb.push_back(opt_state.y);
+        json_bombs.push_back(json_bomb);
+        json_bomber["bombs"] = json_bombs;
+      }
+      json_bombers.push_back(json_bomber);
+
+      if (!bomber.only_run && raw_score > 250) {
+        for (auto& other_bomber : bombers) {
+          int dist = abs(bomber.x - other_bomber.x) + abs(bomber.y - other_bomber.y);
+          if (dist < 2) {
+            other_bomber.only_run = true;
+          }
+        }
+      }
     }
-
-    double moved_percent = (double)(sz(ants_order) - n_skipped) / sz(ants);
-    double skipped_percent = (double)n_skipped / sz(ants);
-    double wait_percent = 1.0 - moved_percent - skipped_percent;
-    rc.log_text("Moved: %.2f%%", moved_percent * 100);
-    rc.log_text("Skipped: %.2f%%", skipped_percent * 100);
-    rc.log_text("Waited: %.2f%%", wait_percent * 100);
-    total_moved_percent += moved_percent;
-    n_moved_percent += 1;
-    cerr.precision(1);
-    cerr << "Percentange: " << fixed << "Moved: " << moved_percent * 100
-         << "%, "
-         << "Skipped: " << skipped_percent * 100 << "%, "
-         << "Waited: " << wait_percent * 100 << "%"
-         << " = " << total_moved_percent / n_moved_percent * 100 << "%" << nl;
-
     auto move_json = json::object();
-    move_json["moves"] = moves_json;
+    move_json["bombers"] = json_bombers;
 
-    draw_moves(rc, ants, ant_moves);
+    rc.log_text("Turn: %s", round_turn.c_str());
+    rc.log_text("Bombers: %d", sz(bombers));
+    rc.log_text("Score: %d", (int)arena_json["raw_score"]);
+    rc.log_text("Max turns: %d", max_turns);
+    rc.log_text("Predicted turns: %d", predicted_turns);
+    rc.log_text(booster_json["state"].dump(2).c_str());
+    draw(rc, iter, max_turns);
 
+    wait_to_query();
+    // get current timestamp
     auto end_clock = system_clock::now();
-    auto elapsed =
-        chrono::duration_cast<chrono::milliseconds>(end_clock - start_clock);
-    dbg(elapsed);
-
-    if (run_locally) {
-      continue;
+    double end_clock_sec = std::chrono::duration<double>(end_clock.time_since_epoch()).count();
+    for(auto& planned_bomb : planned_bombs) {
+      planned_bomb.second.t += end_clock_sec;
     }
+    auto elapsed = chrono::duration_cast<chrono::milliseconds>(end_clock - start_clock);
+    auto computed = chrono::duration_cast<chrono::milliseconds>(end_clock - start_compute);
+    dbg(elapsed, computed);
 
     save_json(move_json, moves_file);
-    auto move_response =
-        client->Post("/api/move", move_json.dump(), "application/json");
+    auto move_response = QUERY(client->Post("/api/move", move_json.dump(), "application/json"));
     auto move_result = json::parse(move_response->body);
-
-    // save_json(move_result, result_file);
-    dbg(move_result["score"]);
-
-    double next_turn_in = move_result["nextTurnIn"];
-    if (arena_json["turnNo"] != move_result["turnNo"]) {
-      cerr << "Turn number mismatch: expected " << arena_json["turnNo"]
-           << ", got " << move_result["turnNo"] << nl;
-      continue;
+    if (move_response->status != 200) {
+      dbg(move_response->status, move_response->body);
     }
-    if (next_turn_in > 0) {
-      cerr << "Next turn in " << next_turn_in << " seconds" << nl;
-      auto next_turn_tp = system_clock::now() +
-                          chrono::milliseconds(llround(next_turn_in * 1000));
-      sleep_wait(next_turn_tp);
-    }
+    save_json(move_result, result_file);
   }
-  if (run_locally) {
-    exit(0);
-  }
+  // if (run_locally) {
+  //   exit(0);
+  // }
   return 0;
 }
 
@@ -1380,6 +1461,7 @@ int main(int argc, char **argv) {
   for (;;) {
     try {
       int result = round_loop(parser);
+      dbg(result);
       if (result != 0) {
         return result;
       }

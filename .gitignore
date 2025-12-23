@@ -1,2 +1,6 @@
 src/main
 auth_token.txt
+dumps/
+*.a
+*.o
+main
